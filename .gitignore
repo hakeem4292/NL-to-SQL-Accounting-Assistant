@@ -14,6 +14,7 @@ out/
 build/
 coverage/
 next-env.d.ts
+*.tsbuildinfo
 
 # Logs & OS
 *.log
