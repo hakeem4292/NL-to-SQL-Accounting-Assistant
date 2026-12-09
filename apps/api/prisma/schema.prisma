@@ -1,0 +1,109 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AccountType {
+  asset
+  liability
+  revenue
+  expense
+
+  @@map("account_type")
+}
+
+enum InvoiceStatus {
+  draft
+  sent
+  paid
+  overdue
+
+  @@map("invoice_status")
+}
+
+model Account {
+  id       Int         @id @default(autoincrement())
+  name     String      @unique
+  type     AccountType
+  expenses Expense[]
+
+  @@index([type])
+  @@map("accounts")
+}
+
+model Customer {
+  id        Int       @id @default(autoincrement())
+  name      String
+  email     String    @unique
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  invoices  Invoice[]
+
+  @@index([createdAt])
+  @@map("customers")
+}
+
+model Invoice {
+  id            Int           @id @default(autoincrement())
+  customerId    Int           @map("customer_id")
+  invoiceNumber String        @unique @map("invoice_number")
+  issueDate     DateTime      @map("issue_date") @db.Date
+  dueDate       DateTime      @map("due_date") @db.Date
+  status        InvoiceStatus
+  totalAmount   Decimal       @map("total_amount") @db.Decimal(12, 2)
+
+  customer Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  items    InvoiceItem[]
+  payments Payment[]
+
+  @@index([customerId])
+  @@index([issueDate])
+  @@index([dueDate])
+  @@index([status])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id          Int     @id @default(autoincrement())
+  invoiceId   Int     @map("invoice_id")
+  description String
+  quantity    Int
+  unitPrice   Decimal @map("unit_price") @db.Decimal(12, 2)
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+  @@map("invoice_items")
+}
+
+model Payment {
+  id        Int      @id @default(autoincrement())
+  invoiceId Int      @map("invoice_id")
+  amount    Decimal  @db.Decimal(12, 2)
+  paidAt    DateTime @map("paid_at") @db.Timestamptz(3)
+  method    String
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+  @@index([paidAt])
+  @@map("payments")
+}
+
+model Expense {
+  id          Int      @id @default(autoincrement())
+  accountId   Int      @map("account_id")
+  vendor      String
+  amount      Decimal  @db.Decimal(12, 2)
+  expenseDate DateTime @map("expense_date") @db.Date
+  description String
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([accountId])
+  @@index([expenseDate])
+  @@map("expenses")
+}
