@@ -1,0 +1,58 @@
+import { ServiceUnavailableException } from '@nestjs/common';
+import type { Pool } from 'pg';
+import { validateEnv } from '../src/config/env.schema';
+import type { PrismaService } from '../src/database/prisma.service';
+import { HealthController } from '../src/health/health.controller';
+
+describe('validateEnv', () => {
+  it('parses valid environment variables and applies defaults', () => {
+    const parsed = validateEnv({
+      DATABASE_URL: 'postgresql://postgres:postgres@localhost:5433/ask_your_books',
+      AI_READONLY_DATABASE_URL: 'postgresql://ai_readonly:secret@localhost:5433/ask_your_books',
+    });
+
+    expect(parsed).toEqual({
+      NODE_ENV: 'development',
+      PORT: 3001,
+      DATABASE_URL: 'postgresql://postgres:postgres@localhost:5433/ask_your_books',
+      AI_READONLY_DATABASE_URL: 'postgresql://ai_readonly:secret@localhost:5433/ask_your_books',
+    });
+  });
+
+  it('throws on missing or invalid database URLs', () => {
+    expect(() =>
+      validateEnv({
+        DATABASE_URL: 'not-a-url',
+      }),
+    ).toThrow(/Invalid environment configuration/);
+  });
+});
+
+describe('HealthController', () => {
+  it('returns ok when both admin and readonly connections succeed', async () => {
+    const prisma = { $queryRaw: jest.fn().mockResolvedValue([{ '?column?': 1 }]) };
+    const readonlyPool = { query: jest.fn().mockResolvedValue({ rows: [{ '?column?': 1 }] }) };
+
+    const controller = new HealthController(
+      prisma as unknown as PrismaService,
+      readonlyPool as unknown as Pool,
+    );
+
+    await expect(controller.check()).resolves.toEqual({
+      status: 'ok',
+      database: { admin: 'up', readonly: 'up' },
+    });
+  });
+
+  it('throws ServiceUnavailableException when either connection fails', async () => {
+    const prisma = { $queryRaw: jest.fn().mockResolvedValue([{ '?column?': 1 }]) };
+    const readonlyPool = { query: jest.fn().mockRejectedValue(new Error('connection refused')) };
+
+    const controller = new HealthController(
+      prisma as unknown as PrismaService,
+      readonlyPool as unknown as Pool,
+    );
+
+    await expect(controller.check()).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+});
