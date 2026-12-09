@@ -7,6 +7,10 @@ export const envSchema = z.object({
   AI_READONLY_DATABASE_URL: z
     .string()
     .url('AI_READONLY_DATABASE_URL must be a valid connection URL'),
+  LLM_API_KEY: z.string().optional().default(''),
+  LLM_MODEL: z.string().min(1).default('gpt-4o-mini'),
+  THROTTLE_TTL_MS: z.coerce.number().int().positive().default(60_000),
+  THROTTLE_LIMIT: z.coerce.number().int().positive().default(10),
 });
 
 export type Env = z.infer<typeof envSchema>;

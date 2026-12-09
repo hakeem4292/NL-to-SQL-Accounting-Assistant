@@ -16,6 +16,10 @@ describe('validateEnv', () => {
       PORT: 3001,
       DATABASE_URL: 'postgresql://postgres:postgres@localhost:5433/ask_your_books',
       AI_READONLY_DATABASE_URL: 'postgresql://ai_readonly:secret@localhost:5433/ask_your_books',
+      LLM_API_KEY: '',
+      LLM_MODEL: 'gpt-4o-mini',
+      THROTTLE_TTL_MS: 60_000,
+      THROTTLE_LIMIT: 10,
     });
   });
 
