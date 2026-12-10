@@ -23,6 +23,7 @@ import {
   buildSqlGenerationSystemPrompt,
   buildSqlRepairUserPrompt,
   getServerCurrentDateIso,
+  isMatchingTopBottomLimit,
 } from './schema-context';
 import { validateSql } from './sql-validator';
 
@@ -100,14 +101,11 @@ export class QueryService {
 
       validationStatus = 'ok';
       validatedSql = validation.sql;
+      let appliedLimit = validation.appliedLimit;
 
       let executed: ExecutedReadonlyQuery;
       try {
-        executed = await this.runReadonlyQuery(
-          validatedSql,
-          validation.countSql,
-          validation.appliedLimit,
-        );
+        executed = await this.runReadonlyQuery(validatedSql, validation.countSql, appliedLimit);
       } catch (pgError: unknown) {
         if (!this.isRepairablePgError(pgError)) {
           const detail = pgError instanceof Error ? pgError.message : 'Unknown database error';
@@ -152,13 +150,14 @@ export class QueryService {
 
         validationStatus = 'repaired_ok';
         validatedSql = repairedValidation.sql;
+        appliedLimit = repairedValidation.appliedLimit;
         currentOutput = repaired;
 
         try {
           executed = await this.runReadonlyQuery(
             validatedSql,
             repairedValidation.countSql,
-            repairedValidation.appliedLimit,
+            appliedLimit,
           );
         } catch (retryError: unknown) {
           const detail =
@@ -180,7 +179,10 @@ export class QueryService {
         typeof executed.totalCount === 'number'
           ? Math.max(executed.totalCount, rows.length)
           : rawRows.length;
-      const truncated = rawRows.length > MAX_RETURNED_ROWS || totalMatchingRows > rows.length;
+      const cutBySystemCap =
+        rawRows.length > MAX_RETURNED_ROWS || totalMatchingRows > MAX_RETURNED_ROWS;
+      const isTopNRequest = isMatchingTopBottomLimit(question, appliedLimit);
+      const truncated = cutBySystemCap || (!isTopNRequest && totalMatchingRows > rows.length);
 
       const answer = await this.generateSafeAnswer(
         answerSystemPrompt,
@@ -189,6 +191,7 @@ export class QueryService {
         rows,
         totalMatchingRows,
         truncated,
+        isTopNRequest,
       );
       const chart = selectChart(
         {
@@ -320,11 +323,19 @@ export class QueryService {
     rows: Record<string, unknown>[],
     totalMatchingRows: number,
     truncated: boolean,
+    isTopNRequest: boolean,
   ): Promise<string> {
     try {
       const answer = await this.llmClient.generateAnswer({
         systemPrompt: answerSystemPrompt,
-        userPrompt: buildAnswerUserPrompt(question, columns, rows, totalMatchingRows, truncated),
+        userPrompt: buildAnswerUserPrompt(
+          question,
+          columns,
+          rows,
+          totalMatchingRows,
+          truncated,
+          isTopNRequest,
+        ),
       });
       return answer.trim();
     } catch (error: unknown) {

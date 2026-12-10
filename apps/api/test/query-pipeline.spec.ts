@@ -11,7 +11,7 @@ import type {
   LlmSqlRequest,
 } from '../src/query/llm/llm-client.interface';
 import { QueryService } from '../src/query/query.service';
-import { prepareRowsForAnswer } from '../src/query/schema-context';
+import { isMatchingTopBottomLimit, prepareRowsForAnswer } from '../src/query/schema-context';
 import { validateSql } from '../src/query/sql-validator';
 
 interface MockDbClient {
@@ -242,8 +242,66 @@ describe('QueryService pipeline & defenses', () => {
     const answerSystemPrompt = llm.generateAnswer.mock.calls[0]?.[0]?.systemPrompt ?? '';
     expect(sqlSystemPrompt).toContain(todayIso);
     expect(sqlSystemPrompt).toContain(currentMonth);
+    expect(sqlSystemPrompt).toContain('versus last month');
+    expect(sqlSystemPrompt).toContain('more than N days/months');
+    expect(sqlSystemPrompt).toContain('at least N days/months');
+    expect(sqlSystemPrompt).toContain('WHERE growth > 0');
     expect(answerSystemPrompt).toContain(todayIso);
     expect(answerSystemPrompt).toContain('so far (partial month)');
+    expect(answerSystemPrompt).toContain('is_top_n_request is true');
+    expect(answerSystemPrompt).toContain('state clearly that none grew');
+  });
+
+  it('does not flag meta.truncated for explicit top/bottom-N questions matching LIMIT', async () => {
+    const llm = createMockLlm();
+    const { pool, client } = createMockPool();
+
+    llm.generateSql.mockResolvedValue({
+      sql: 'SELECT id, name FROM customers ORDER BY id ASC LIMIT 5',
+      explanation: 'Top 5 customers',
+      chart_type: 'bar',
+      x: 'name',
+      y: ['id'],
+    });
+    llm.generateAnswer.mockResolvedValue('Top 5 customers returned.');
+
+    client.query.mockImplementation((sql: string) => {
+      if (sql.startsWith('SELECT COUNT(*)')) {
+        return Promise.resolve({ fields: [{ name: 'total_count' }], rows: [{ total_count: 40 }] });
+      }
+      if (sql.startsWith('SELECT')) {
+        return Promise.resolve({
+          fields: [{ name: 'id' }, { name: 'name' }],
+          rows: [
+            { id: 1, name: 'A' },
+            { id: 2, name: 'B' },
+            { id: 3, name: 'C' },
+            { id: 4, name: 'D' },
+            { id: 5, name: 'E' },
+          ],
+        });
+      }
+      return Promise.resolve({ fields: [], rows: [] });
+    });
+
+    const service = new QueryService(llm.llm, pool);
+    const response = await service.executeQuestion('Top 5 customers by revenue');
+
+    expect(response.meta.rowCount).toBe(5);
+    expect(response.meta.truncated).toBe(false);
+    const answerUserPrompt = JSON.parse(
+      llm.generateAnswer.mock.calls[0]?.[0]?.userPrompt ?? '{}',
+    ) as {
+      truncated: boolean;
+      is_top_n_request: boolean;
+    };
+    expect(answerUserPrompt.truncated).toBe(false);
+    expect(answerUserPrompt.is_top_n_request).toBe(true);
+
+    expect(isMatchingTopBottomLimit('Bottom 3 expense accounts', 3)).toBe(true);
+    expect(isMatchingTopBottomLimit('Which expense account grew the most?', 1)).toBe(true);
+    expect(isMatchingTopBottomLimit('Top 5 customers', 3)).toBe(false);
+    expect(isMatchingTopBottomLimit('List all customers', 100)).toBe(false);
   });
 
   it('sets meta.truncated=true when model LIMIT cuts results and passes N of M to answer prompt', async () => {
