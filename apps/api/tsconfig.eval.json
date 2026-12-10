@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./dist-eval",
+    "incremental": false
+  },
+  "include": ["src/**/*.ts", "eval/**/*.ts"],
+  "exclude": ["node_modules", "dist", "dist-eval", "test", "prisma"]
+}
