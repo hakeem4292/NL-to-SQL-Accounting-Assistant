@@ -75,7 +75,13 @@ export type SqlValidationFailureCode =
   | 'INVALID_LIMIT';
 
 export type SqlValidationResult =
-  | { ok: true; sql: string; limitRewritten: boolean }
+  | {
+      ok: true;
+      sql: string;
+      countSql: string;
+      appliedLimit: number;
+      limitRewritten: boolean;
+    }
   | { ok: false; reason: string; code: SqlValidationFailureCode };
 
 function fail(code: SqlValidationFailureCode, reason: string): SqlValidationResult {
@@ -546,17 +552,43 @@ function validateUnionStatement(stmt: SelectFromUnion, ctx: WalkContext, depth: 
   validateSelectStatement(stmt.right, ctx, depth + 1);
 }
 
+function cloneWithoutTopLevelLimitAndOrder(stmt: Statement): Statement {
+  if (stmt.type === 'with') {
+    return {
+      ...stmt,
+      in: cloneWithoutTopLevelLimitAndOrder(stmt.in) as WithStatementBinding,
+    };
+  }
+  if (stmt.type === 'with recursive') {
+    return {
+      ...stmt,
+      in: cloneWithoutTopLevelLimitAndOrder(stmt.in) as WithStatementBinding,
+    };
+  }
+  if (stmt.type === 'select') {
+    const rest = { ...stmt };
+    delete rest.limit;
+    delete rest.orderBy;
+    return rest;
+  }
+  return stmt;
+}
+
 /**
  * Enforces a top-level LIMIT <= 500. Returns true if LIMIT was missing or rewritten.
  * For UNION queries, wraps in a bounded outer SELECT only if needed when serializing.
  */
-function enforceTopLevelLimit(stmt: Statement): { limitRewritten: boolean; wrapUnion: boolean } {
+function enforceTopLevelLimit(stmt: Statement): {
+  limitRewritten: boolean;
+  wrapUnion: boolean;
+  appliedLimit: number;
+} {
   if (stmt.type === 'with' || stmt.type === 'with recursive') {
     return enforceTopLevelLimit(stmt.in);
   }
 
   if (stmt.type === 'union' || stmt.type === 'union all') {
-    return { limitRewritten: true, wrapUnion: true };
+    return { limitRewritten: true, wrapUnion: true, appliedLimit: MAX_ROW_LIMIT };
   }
 
   if (stmt.type !== 'select') {
@@ -568,7 +600,7 @@ function enforceTopLevelLimit(stmt: Statement): { limitRewritten: boolean; wrapU
       ...(stmt.limit ?? {}),
       limit: { type: 'integer', value: MAX_ROW_LIMIT },
     };
-    return { limitRewritten: true, wrapUnion: false };
+    return { limitRewritten: true, wrapUnion: false, appliedLimit: MAX_ROW_LIMIT };
   }
 
   const limitExpr = stmt.limit.limit;
@@ -582,10 +614,10 @@ function enforceTopLevelLimit(stmt: Statement): { limitRewritten: boolean; wrapU
 
   if (limitExpr.value > MAX_ROW_LIMIT) {
     stmt.limit.limit = { type: 'integer', value: MAX_ROW_LIMIT };
-    return { limitRewritten: true, wrapUnion: false };
+    return { limitRewritten: true, wrapUnion: false, appliedLimit: MAX_ROW_LIMIT };
   }
 
-  return { limitRewritten: false, wrapUnion: false };
+  return { limitRewritten: false, wrapUnion: false, appliedLimit: limitExpr.value };
 }
 
 /**
@@ -644,7 +676,11 @@ export function validateSql(rawSql: string): SqlValidationResult {
 
   try {
     validateSelectStatement(stmt, ctx, 1);
-    const { limitRewritten, wrapUnion } = enforceTopLevelLimit(stmt);
+    const unboundedStmt = cloneWithoutTopLevelLimitAndOrder(stmt);
+    const unboundedSql = toSql.statement(unboundedStmt);
+    const countSql = `SELECT COUNT(*)::int AS total_count FROM (${unboundedSql}) AS _count_subquery`;
+
+    const { limitRewritten, wrapUnion, appliedLimit } = enforceTopLevelLimit(stmt);
     const serialized = toSql.statement(stmt);
     const finalSql = wrapUnion
       ? `SELECT * FROM (${serialized}) AS _bounded LIMIT ${MAX_ROW_LIMIT}`
@@ -653,6 +689,8 @@ export function validateSql(rawSql: string): SqlValidationResult {
     return {
       ok: true,
       sql: finalSql,
+      countSql,
+      appliedLimit,
       limitRewritten,
     };
   } catch (error: unknown) {

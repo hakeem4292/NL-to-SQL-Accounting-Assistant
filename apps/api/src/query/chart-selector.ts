@@ -60,18 +60,18 @@ export function selectChart(
   const validY = (hint.y ?? []).filter((col) => numericCols.includes(col));
   const resolvedY = validY.length > 0 ? validY : numericCols.slice(0, 1);
 
-  // Single scalar value always becomes "stat"
-  if (rows.length === 1 && columns.length === 1 && numericCols.length === 1) {
-    return { type: 'stat', y: [columns[0]!] };
+  // Single-row results are never bar/pie/line: stat for 1 numeric column, table otherwise
+  if (rows.length === 1) {
+    if (numericCols.length === 1) {
+      return { type: 'stat', y: [numericCols[0]!] };
+    }
+    return { type: 'table' };
   }
 
   const xCol =
     hint.x && columns.includes(hint.x) ? hint.x : columns.find((col) => !numericCols.includes(col));
 
   if (hint.type === 'stat') {
-    if (rows.length === 1 && numericCols.length >= 1) {
-      return { type: 'stat', y: resolvedY };
-    }
     return { type: 'table' };
   }
 
@@ -100,10 +100,6 @@ export function selectChart(
   if (hint.type === 'bar') {
     if (xCol && resolvedY.length >= 1) {
       return { type: 'bar', x: xCol, y: resolvedY };
-    }
-    // Comparison of multiple numeric columns in a single row (e.g. billed vs collected)
-    if (rows.length === 1 && resolvedY.length >= 2) {
-      return { type: 'bar', y: resolvedY };
     }
     return { type: 'table' };
   }

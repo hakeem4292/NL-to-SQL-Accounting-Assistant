@@ -101,7 +101,7 @@ describe('POST /query (e2e against seeded PostgreSQL)', () => {
     expect(body.rows).toHaveLength(5);
     expect(body.chart).toEqual({ type: 'bar', x: 'account', y: ['total_expense'] });
     expect(body.meta.rowCount).toBe(5);
-    expect(body.meta.truncated).toBe(false);
+    expect(body.meta.truncated).toBe(true);
     expect(typeof body.meta.durationMs).toBe('number');
     expect(body.sql).toContain('LIMIT (5)');
   });

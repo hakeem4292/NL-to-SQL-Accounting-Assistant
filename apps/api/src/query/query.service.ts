@@ -22,6 +22,7 @@ import {
   buildAnswerUserPrompt,
   buildSqlGenerationSystemPrompt,
   buildSqlRepairUserPrompt,
+  getServerCurrentDateIso,
 } from './schema-context';
 import { validateSql } from './sql-validator';
 
@@ -46,11 +47,14 @@ class SafeQueryException extends Error {
   }
 }
 
+interface ExecutedReadonlyQuery {
+  result: QueryResult<Record<string, unknown>>;
+  totalCount?: number;
+}
+
 @Injectable()
 export class QueryService {
   private readonly logger = new Logger(QueryService.name);
-  private readonly sqlSystemPrompt = buildSqlGenerationSystemPrompt();
-  private readonly answerSystemPrompt = buildAnswerSystemPrompt();
 
   constructor(
     @Inject(LLM_CLIENT) private readonly llmClient: LlmClient,
@@ -59,13 +63,17 @@ export class QueryService {
 
   async executeQuestion(question: string): Promise<QueryResponse> {
     const startMs = Date.now();
+    const currentDateIso = getServerCurrentDateIso();
+    const sqlSystemPrompt = buildSqlGenerationSystemPrompt(currentDateIso);
+    const answerSystemPrompt = buildAnswerSystemPrompt(currentDateIso);
+
     let generatedSql: string | null = null;
     let validatedSql: string | null = null;
     let validationStatus = 'not_run';
     let rowCount = 0;
 
     try {
-      const initial = await this.generateAndParseSql(question);
+      const initial = await this.generateAndParseSql(sqlSystemPrompt, question);
       generatedSql = initial.sql;
 
       if (!initial.sql) {
@@ -92,11 +100,14 @@ export class QueryService {
 
       validationStatus = 'ok';
       validatedSql = validation.sql;
-      let limitRewritten = validation.limitRewritten;
 
-      let execResult: QueryResult<Record<string, unknown>>;
+      let executed: ExecutedReadonlyQuery;
       try {
-        execResult = await this.runReadonlyQuery(validatedSql);
+        executed = await this.runReadonlyQuery(
+          validatedSql,
+          validation.countSql,
+          validation.appliedLimit,
+        );
       } catch (pgError: unknown) {
         if (!this.isRepairablePgError(pgError)) {
           const detail = pgError instanceof Error ? pgError.message : 'Unknown database error';
@@ -109,7 +120,12 @@ export class QueryService {
         }
 
         const pgMessage = pgError instanceof Error ? pgError.message : 'SQL execution error';
-        const repaired = await this.repairAndParseSql(question, validatedSql, pgMessage);
+        const repaired = await this.repairAndParseSql(
+          sqlSystemPrompt,
+          question,
+          validatedSql,
+          pgMessage,
+        );
         generatedSql = repaired.sql;
 
         if (!repaired.sql) {
@@ -136,11 +152,14 @@ export class QueryService {
 
         validationStatus = 'repaired_ok';
         validatedSql = repairedValidation.sql;
-        limitRewritten = repairedValidation.limitRewritten;
         currentOutput = repaired;
 
         try {
-          execResult = await this.runReadonlyQuery(validatedSql);
+          executed = await this.runReadonlyQuery(
+            validatedSql,
+            repairedValidation.countSql,
+            repairedValidation.appliedLimit,
+          );
         } catch (retryError: unknown) {
           const detail =
             retryError instanceof Error ? retryError.message : 'Retry execution failed';
@@ -153,15 +172,24 @@ export class QueryService {
         }
       }
 
-      const columns = execResult.fields.map((f) => f.name);
-      const rawRows = execResult.rows;
-      const truncated =
-        rawRows.length > MAX_RETURNED_ROWS ||
-        (limitRewritten && rawRows.length >= MAX_RETURNED_ROWS);
+      const columns = executed.result.fields.map((f) => f.name);
+      const rawRows = executed.result.rows;
       const rows = rawRows.slice(0, MAX_RETURNED_ROWS);
       rowCount = rows.length;
+      const totalMatchingRows =
+        typeof executed.totalCount === 'number'
+          ? Math.max(executed.totalCount, rows.length)
+          : rawRows.length;
+      const truncated = rawRows.length > MAX_RETURNED_ROWS || totalMatchingRows > rows.length;
 
-      const answer = await this.generateSafeAnswer(question, columns, rows, rowCount);
+      const answer = await this.generateSafeAnswer(
+        answerSystemPrompt,
+        question,
+        columns,
+        rows,
+        totalMatchingRows,
+        truncated,
+      );
       const chart = selectChart(
         {
           type: currentOutput.chart_type,
@@ -224,11 +252,14 @@ export class QueryService {
     }
   }
 
-  private async generateAndParseSql(question: string): Promise<LlmSqlOutput> {
+  private async generateAndParseSql(
+    sqlSystemPrompt: string,
+    question: string,
+  ): Promise<LlmSqlOutput> {
     let raw: unknown;
     try {
       raw = await this.llmClient.generateSql({
-        systemPrompt: this.sqlSystemPrompt,
+        systemPrompt: sqlSystemPrompt,
         userPrompt: question,
       });
     } catch (error: unknown) {
@@ -240,6 +271,7 @@ export class QueryService {
   }
 
   private async repairAndParseSql(
+    sqlSystemPrompt: string,
     question: string,
     failedSql: string,
     pgMessage: string,
@@ -247,7 +279,7 @@ export class QueryService {
     let raw: unknown;
     try {
       raw = await this.llmClient.repairSql({
-        systemPrompt: this.sqlSystemPrompt,
+        systemPrompt: sqlSystemPrompt,
         userPrompt: buildSqlRepairUserPrompt(question, failedSql, pgMessage),
       });
     } catch (error: unknown) {
@@ -282,15 +314,17 @@ export class QueryService {
   }
 
   private async generateSafeAnswer(
+    answerSystemPrompt: string,
     question: string,
     columns: string[],
     rows: Record<string, unknown>[],
-    totalRowCount: number,
+    totalMatchingRows: number,
+    truncated: boolean,
   ): Promise<string> {
     try {
       const answer = await this.llmClient.generateAnswer({
-        systemPrompt: this.answerSystemPrompt,
-        userPrompt: buildAnswerUserPrompt(question, columns, rows, totalRowCount),
+        systemPrompt: answerSystemPrompt,
+        userPrompt: buildAnswerUserPrompt(question, columns, rows, totalMatchingRows, truncated),
       });
       return answer.trim();
     } catch (error: unknown) {
@@ -304,15 +338,29 @@ export class QueryService {
     }
   }
 
-  private async runReadonlyQuery(sql: string): Promise<QueryResult<Record<string, unknown>>> {
+  private async runReadonlyQuery(
+    sql: string,
+    countSql: string,
+    appliedLimit: number,
+  ): Promise<ExecutedReadonlyQuery> {
     const client = await this.readonlyPool.connect();
     try {
       await client.query('BEGIN READ ONLY');
       await client.query('SET LOCAL statement_timeout = 5000');
       await client.query('SET LOCAL lock_timeout = 2000');
       const result = await client.query<Record<string, unknown>>(sql);
+
+      let totalCount: number | undefined;
+      if (result.rows.length >= appliedLimit) {
+        const countRes = await client.query<{ total_count?: number }>(countSql);
+        const rawCount = countRes.rows[0]?.total_count;
+        if (typeof rawCount === 'number' && Number.isFinite(rawCount)) {
+          totalCount = rawCount;
+        }
+      }
+
       await client.query('COMMIT');
-      return result;
+      return { result, totalCount };
     } catch (error: unknown) {
       await client.query('ROLLBACK').catch(() => undefined);
       throw error;
