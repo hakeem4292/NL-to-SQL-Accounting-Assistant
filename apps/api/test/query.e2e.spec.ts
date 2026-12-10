@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
+import { configureAppCors } from '../src/app.setup';
 import {
   LLM_CLIENT,
   type LlmAnswerRequest,
@@ -45,6 +46,7 @@ describe('POST /query (e2e against seeded PostgreSQL)', () => {
       .compile();
 
     app = moduleRef.createNestApplication();
+    configureAppCors(app, 'http://localhost:3000');
     await app.init();
   });
 
@@ -56,6 +58,20 @@ describe('POST /query (e2e against seeded PostgreSQL)', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('allows CORS for configured web origin and omits it for untrusted origins', async () => {
+    const allowedRes = await request(app.getHttpServer())
+      .options('/query')
+      .set('Origin', 'http://localhost:3000')
+      .set('Access-Control-Request-Method', 'POST');
+    expect(allowedRes.headers['access-control-allow-origin']).toBe('http://localhost:3000');
+
+    const blockedRes = await request(app.getHttpServer())
+      .options('/query')
+      .set('Origin', 'https://evil.example.com')
+      .set('Access-Control-Request-Method', 'POST');
+    expect(blockedRes.headers['access-control-allow-origin']).toBeUndefined();
   });
 
   it('rejects empty and >300-char questions with 400 INVALID_INPUT', async () => {

@@ -1,12 +1,31 @@
+import {
+  MAX_QUESTION_LENGTH,
+  type ChartConfig,
+  type ChartType,
+  type QueryErrorBody,
+  type QueryMeta,
+  type QueryRequest,
+  type QueryResponse,
+  type SafeQueryErrorCode,
+} from '@ask-your-books/shared';
 import { z } from 'zod';
 
-export const MAX_QUESTION_LENGTH = 300;
+export {
+  MAX_QUESTION_LENGTH,
+  type ChartConfig,
+  type ChartType,
+  type QueryErrorBody,
+  type QueryMeta,
+  type QueryRequest,
+  type QueryResponse,
+  type SafeQueryErrorCode,
+};
+
 export const MAX_RETURNED_ROWS = 500;
 export const MAX_ANSWER_ROWS = 50;
 export const MAX_CELL_TEXT_LENGTH = 200;
 
 export const ChartTypeSchema = z.enum(['bar', 'line', 'pie', 'stat', 'table']);
-export type ChartType = z.infer<typeof ChartTypeSchema>;
 
 export const QueryRequestSchema = z
   .object({
@@ -32,32 +51,3 @@ export const LlmSqlOutputSchema = z
   .strict();
 
 export type LlmSqlOutput = z.infer<typeof LlmSqlOutputSchema>;
-
-export interface ChartConfig {
-  type: ChartType;
-  x?: string;
-  y?: string[];
-}
-
-export interface QueryMeta {
-  rowCount: number;
-  truncated: boolean;
-  durationMs: number;
-}
-
-export interface QueryResponse {
-  answer: string;
-  columns: string[];
-  rows: Record<string, unknown>[];
-  chart: ChartConfig;
-  sql: string;
-  explanation: string;
-  meta: QueryMeta;
-}
-
-export type SafeQueryErrorCode =
-  | 'INVALID_INPUT'
-  | 'UNANSWERABLE_QUESTION'
-  | 'QUERY_NOT_ALLOWED'
-  | 'EXECUTION_FAILED'
-  | 'LLM_FAILED';

@@ -8,6 +8,8 @@
     "start:prod": "node dist/main",
     "typecheck": "tsc --noEmit",
     "test": "jest",
+    "eval": "tsc -p tsconfig.eval.json && node dist-eval/eval/run-eval.js",
+    "eval:compare": "tsx eval/compare-reports.ts",
     "db:migrate": "tsx prisma/with-env.ts prisma migrate deploy && tsx prisma/set-readonly-password.ts",
     "db:migrate:dev": "tsx prisma/with-env.ts prisma migrate dev && tsx prisma/set-readonly-password.ts",
     "db:generate": "prisma generate",
@@ -17,6 +19,7 @@
     "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
+    "@ask-your-books/shared": "workspace:*",
     "@nestjs/common": "^11.0.11",
     "@nestjs/config": "^4.0.2",
     "@nestjs/core": "^11.0.11",

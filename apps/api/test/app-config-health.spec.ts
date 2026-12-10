@@ -14,6 +14,7 @@ describe('validateEnv', () => {
     expect(parsed).toEqual({
       NODE_ENV: 'development',
       PORT: 3001,
+      CORS_ORIGIN: 'http://localhost:3000',
       DATABASE_URL: 'postgresql://postgres:postgres@localhost:5433/ask_your_books',
       AI_READONLY_DATABASE_URL: 'postgresql://ai_readonly:secret@localhost:5433/ask_your_books',
       LLM_API_KEY: '',

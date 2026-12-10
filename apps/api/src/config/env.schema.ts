@@ -8,6 +8,10 @@ const emptyToUndefined = (val: unknown): unknown =>
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3001),
+  CORS_ORIGIN: z.preprocess(
+    emptyToUndefined,
+    z.string().url('CORS_ORIGIN must be a valid origin URL').default('http://localhost:3000'),
+  ),
   DATABASE_URL: z.string().url('DATABASE_URL must be a valid connection URL'),
   AI_READONLY_DATABASE_URL: z
     .string()

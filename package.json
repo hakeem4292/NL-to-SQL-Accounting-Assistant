@@ -10,6 +10,8 @@
     "dev": "pnpm -r --parallel dev",
     "build": "pnpm -r build",
     "test": "pnpm --filter @ask-your-books/api test",
+    "eval": "pnpm --filter @ask-your-books/api eval",
+    "eval:compare": "pnpm --filter @ask-your-books/api eval:compare",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,md,yml,yaml}\"",
     "typecheck": "pnpm -r typecheck"

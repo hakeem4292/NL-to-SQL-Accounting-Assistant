@@ -9,12 +9,14 @@ node_modules/
 
 # Build outputs
 dist/
+dist-eval/
 .next/
 out/
 build/
 coverage/
 next-env.d.ts
 *.tsbuildinfo
+apps/api/eval/partial-results.json
 
 # Logs & OS
 *.log

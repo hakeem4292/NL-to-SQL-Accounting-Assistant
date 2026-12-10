@@ -47,6 +47,7 @@ function makeConfigService(overrides: Partial<Env> = {}): ConfigService<Env, tru
   const values: Env = {
     NODE_ENV: 'test',
     PORT: 3001,
+    CORS_ORIGIN: 'http://localhost:3000',
     DATABASE_URL: 'postgresql://postgres:postgres@localhost:5433/ask_your_books',
     AI_READONLY_DATABASE_URL: 'postgresql://ai_readonly:secret@localhost:5433/ask_your_books',
     LLM_API_KEY: 'super-secret-test-key-never-log',
