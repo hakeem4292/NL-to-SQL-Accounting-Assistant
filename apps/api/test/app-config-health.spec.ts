@@ -18,9 +18,28 @@ describe('validateEnv', () => {
       AI_READONLY_DATABASE_URL: 'postgresql://ai_readonly:secret@localhost:5433/ask_your_books',
       LLM_API_KEY: '',
       LLM_MODEL: 'gpt-4o-mini',
+      LLM_BASE_URL: 'https://api.openai.com/v1',
+      LLM_STRUCTURED_MODE: 'json_schema',
       THROTTLE_TTL_MS: 60_000,
       THROTTLE_LIMIT: 10,
+      EVAL_DELAY_MS: 1500,
     });
+  });
+
+  it('accepts custom OpenAI-compatible provider settings and EVAL_DELAY_MS', () => {
+    const parsed = validateEnv({
+      DATABASE_URL: 'postgresql://postgres:postgres@localhost:5433/ask_your_books',
+      AI_READONLY_DATABASE_URL: 'postgresql://ai_readonly:secret@localhost:5433/ask_your_books',
+      LLM_BASE_URL: 'https://api.groq.com/openai/v1',
+      LLM_MODEL: 'openai/gpt-oss-120b',
+      LLM_STRUCTURED_MODE: 'json_object',
+      EVAL_DELAY_MS: '2500',
+    });
+
+    expect(parsed.LLM_BASE_URL).toBe('https://api.groq.com/openai/v1');
+    expect(parsed.LLM_MODEL).toBe('openai/gpt-oss-120b');
+    expect(parsed.LLM_STRUCTURED_MODE).toBe('json_object');
+    expect(parsed.EVAL_DELAY_MS).toBe(2500);
   });
 
   it('throws on missing or invalid database URLs', () => {
