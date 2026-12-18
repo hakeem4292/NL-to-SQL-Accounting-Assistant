@@ -87,6 +87,14 @@ export function formatCellValue(columnName: string, value: unknown, currencyCol:
   return JSON.stringify(value);
 }
 
+export function asDisplayText(value: unknown, fallback = ''): string {
+  if (value === null || value === undefined) return fallback;
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  return JSON.stringify(value);
+}
+
 export function formatColumnHeader(columnName: string): string {
   return columnName.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
 }

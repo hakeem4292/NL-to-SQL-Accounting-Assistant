@@ -28,7 +28,7 @@ export function ErrorBanner({ kind, message, onSelectExample }: ErrorBannerProps
     >
       <div className="flex items-start gap-3">
         <Icon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-        <div className="space-y-2">
+        <div className="min-w-0 flex-1 space-y-2">
           <p className="font-medium">{message}</p>
           {kind === 'unanswerable' && (
             <div className="space-y-1.5 pt-1">
@@ -42,7 +42,7 @@ export function ErrorBanner({ kind, message, onSelectExample }: ErrorBannerProps
                     key={example}
                     type="button"
                     onClick={() => onSelectExample(example)}
-                    className="rounded-full border border-sky-300 bg-white/80 px-3 py-1 text-xs font-medium text-sky-900 transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-sky-700 dark:bg-sky-900/50 dark:text-sky-100 dark:hover:bg-sky-900"
+                    className="rounded-full border border-sky-300 bg-white/80 px-3 py-1.5 text-left text-xs font-medium leading-snug text-sky-900 transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-sky-700 dark:bg-sky-900/50 dark:text-sky-100 dark:hover:bg-sky-900"
                   >
                     {example}
                   </button>
